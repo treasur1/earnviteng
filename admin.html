@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Edit whatsapp-link.json</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0;
+      padding: 24px 16px;
+      background: #0d1117;
+      color: #e6edf3;
+      display: flex;
+      justify-content: center;
+    }
+    .card {
+      width: 100%;
+      max-width: 560px;
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 10px;
+      padding: 20px;
+    }
+    h1 { font-size: 1.25rem; margin: 0 0 16px; }
+    label { display: block; font-size: 0.85rem; color: #8b949e; margin: 12px 0 4px; }
+    input, textarea {
+      width: 100%;
+      padding: 10px;
+      border-radius: 6px;
+      border: 1px solid #30363d;
+      background: #0d1117;
+      color: #e6edf3;
+      font-size: 0.9rem;
+    }
+    textarea {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      min-height: 180px;
+      resize: vertical;
+    }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .actions { display: flex; gap: 10px; margin-top: 16px; }
+    button {
+      flex: 1;
+      padding: 10px 14px;
+      border: none;
+      border-radius: 6px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-load { background: #21262d; color: #e6edf3; border: 1px solid #30363d; }
+    .btn-save { background: #238636; color: #fff; }
+    .btn-save:disabled { opacity: 0.5; cursor: not-allowed; }
+    .status {
+      margin-top: 14px;
+      padding: 10px;
+      border-radius: 6px;
+      font-size: 0.85rem;
+      display: none;
+    }
+    .status.ok { display: block; background: #12261e; border: 1px solid #238636; color: #3fb950; }
+    .status.err { display: block; background: #2d1418; border: 1px solid #da3633; color: #f85149; }
+    .hint { font-size: 0.78rem; color: #8b949e; margin-top: 6px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Remote JSON Editor</h1>
+
+    <div class="row">
+      <div>
+        <label for="owner">Owner</label>
+        <input id="owner" value="treasur1" />
+      </div>
+      <div>
+        <label for="repo">Repository</label>
+        <input id="repo" value="earnviteng" />
+      </div>
+    </div>
+
+    <div class="row">
+      <div>
+        <label for="branch">Branch</label>
+        <input id="branch" value="main" />
+      </div>
+      <div>
+        <label for="path">File Path</label>
+        <input id="path" value="whatsapp-link.json" />
+      </div>
+    </div>
+
+    <label for="token">GitHub Personal Access Token</label>
+    <input id="token" type="password" placeholder="github_pat_..." />
+    <div class="hint">Stored only in your browser's localStorage. Never commit this token to GitHub.</div>
+
+    <div class="actions">
+      <button class="btn-load" id="loadBtn">Load JSON</button>
+    </div>
+
+    <label for="content">JSON Content</label>
+    <textarea id="content" placeholder='Click "Load JSON" to fetch the current file...'></textarea>
+
+    <label for="message">Commit Message</label>
+    <input id="message" value="Update WhatsApp link in whatsapp-link.json" />
+
+    <div class="actions">
+      <button class="btn-save" id="saveBtn" disabled>Save &amp; Commit Changes</button>
+    </div>
+
+    <div id="status" class="status"></div>
+  </div>
+
+  <script>
+    const el = (id) => document.getElementById(id);
+    let currentSha = null;
+
+    // Restore saved token from localStorage
+    const savedToken = localStorage.getItem("gh_json_editor_token");
+    if (savedToken) el("token").value = savedToken;
+
+    function showStatus(msg, isError = false) {
+      const s = el("status");
+      s.textContent = msg;
+      s.className = "status " + (isError ? "err" : "ok");
+    }
+
+    function utf8ToBase64(str) {
+      const bytes = new TextEncoder().encode(str);
+      let bin = "";
+      bytes.forEach((b) => (bin += String.fromCharCode(b)));
+      return btoa(bin);
+    }
+
+    function base64ToUtf8(b64) {
+      const bin = atob(b64.replace(/\s/g, ""));
+      const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+      return new TextDecoder().decode(bytes);
+    }
+
+    async function loadFile() {
+      const owner = el("owner").value.trim();
+      const repo = el("repo").value.trim();
+      const branch = el("branch").value.trim();
+      const path = el("path").value.trim();
+      const token = el("token").value.trim();
+
+      if (!token) return showStatus("Please enter your GitHub token first.", true);
+      localStorage.setItem("gh_json_editor_token", token);
+
+      const url = `https://api.github.com/repos/${owner}/${repo}/contents/${path}?ref=${branch}`;
+
+      try {
+        showStatus("Loading file...");
+        const res = await fetch(url, {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: "application/vnd.github+json",
+          },
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message || "Failed to load file");
+
+        currentSha = data.sha;
+        el("content").value = base64ToUtf8(data.content);
+        el("saveBtn").disabled = false;
+        showStatus("Loaded successfully. Edit the JSON and click Save.");
+      } catch (err) {
+        showStatus("Error: " + err.message, true);
+      }
+    }
+
+    async function saveFile() {
+      const owner = el("owner").value.trim();
+      const repo = el("repo").value.trim();
+      const branch = el("branch").value.trim();
+      const path = el("path").value.trim();
+      const token = el("token").value.trim();
+      const rawText = el("content").value;
+      const message = el("message").value.trim() || `Update ${path}`;
+
+      if (!currentSha) return showStatus("Load the file first.", true);
+
+      // Validate JSON before committing
+      let formatted;
+      try {
+        formatted = JSON.stringify(JSON.parse(rawText), null, 2) + "\n";
+        el("content").value = formatted;
+      } catch (e) {
+        return showStatus("Invalid JSON: " + e.message, true);
+      }
+
+      const url = `https://api.github.com/repos/${owner}/${repo}/contents/${path}`;
+
+      try {
+        showStatus("Saving to GitHub...");
+        const res = await fetch(url, {
+          method: "PUT",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: "application/vnd.github+json",
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            message,
+            content: utf8ToBase64(formatted),
+            sha: currentSha,
+            branch,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message || "Failed to save file");
+
+        currentSha = data.content.sha;
+        showStatus("Saved! Your commit is live on GitHub (and Vercel will redeploy if connected).");
+      } catch (err) {
+        showStatus("Error: " + err.message, true);
+      }
+    }
+
+    el("loadBtn").addEventListener("click", loadFile);
+    el("saveBtn").addEventListener("click", saveFile);
+  </script>
+</body>
+</html>
